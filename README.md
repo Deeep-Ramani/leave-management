@@ -1,160 +1,172 @@
-# Express + Prisma + PostgreSQL Backend Boilerplate
+# Leave and Absence Management — POC
 
-A ready-to-use backend to start a new project from. It has login, roles, file uploads, background jobs, API docs and tests already working, written in TypeScript.
+Full-stack proof of concept for the **React to Full-Stack 101** goal: an Express + PostgreSQL API
+built on the department's `express-modular-monolith-starter`, and a React app on top of it.
 
-**Stack:** Node.js 22+, Express 5, TypeScript, Prisma 7, PostgreSQL, Zod, JWT, Argon2, Winston, pnpm.
+Employees request leave, managers approve or reject it for their direct reports, and everyone
+sees who is off in their team. HR/Admin configures the leave rules. The parts the brief cares
+about most — **balances that can't go negative, approvals that are safe when two people click at
+once, and a calendar that scales** — are enforced in the database, not only in code.
 
-## Quick start
+```
+web/  (React + Vite)  ──/api──▶  src/  (Express 5 + Zod + Prisma 7)  ──▶  PostgreSQL
+```
 
-You need: **Node.js 22.13 or newer**, **Docker**, and **Git**.
+---
+
+## Run it
+
+### Everything in Docker
 
 ```bash
-# 1. Install pnpm (comes with Node through corepack)
-#    Node 25+ does not bundle corepack: run `npm i -g pnpm` instead.
-corepack enable
-
-# 2. Install packages
-pnpm install
-
-# 3. Create your settings file
-cp .env.example .env
-#    Open .env and set JWT_ACCESS_SECRET to a random value:
-#    openssl rand -base64 48
-
-# 4. Start the database
-docker compose up -d postgres
-
-# 5. Create the tables and the Prisma client
-pnpm prisma:generate
-pnpm prisma:migrate
-
-# 6. Add demo data (roles, users, departments, projects)
-pnpm seed
-
-# 7. Start the API
-pnpm dev
+cp .env.example .env          # defaults work for local use
+docker compose up --build     # postgres → migrate → seed → api → web
 ```
 
-Check it works:
+Open **http://localhost:8080**. API docs (Swagger): http://localhost:5200/docs
 
-- Health: <http://localhost:5200/health/live>
-- API docs (Swagger): <http://localhost:5200/docs>
-
-Demo logins (password is `SEED_USER_PASSWORD` in `.env`, default `Passw0rd!`):
-
-| Email             | Role     |
-| ----------------- | -------- |
-| admin@bopl.dev    | admin    |
-| manager@bopl.dev  | manager  |
-| employee@bopl.dev | employee |
-
-Try it: `POST /api/v1/auth/login` with an email and password. Use the `accessToken` as `Authorization: Bearer <token>` on other requests.
-
-## Common commands
-
-| Command                                        | What it does                                               |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| `pnpm dev`                                     | Run the API and restart on file changes                    |
-| `pnpm build` then `pnpm start`                 | Build and run for production                               |
-| `pnpm prisma:generate`                         | Rebuild the Prisma client. Run after every schema change   |
-| `pnpm prisma:migrate`                          | Create and apply a migration after editing `schema.prisma` |
-| `pnpm prisma:studio`                           | Open a web page to browse the database                     |
-| `pnpm seed`                                    | Add demo data (refuses to run in production)               |
-| `pnpm lint` / `pnpm format` / `pnpm typecheck` | Code checks                                                |
-| `pnpm test`                                    | Run the tests (see below)                                  |
-| `docker compose up --build`                    | Run the whole stack (database, migrations, API) in Docker  |
-
-### Running the tests
+### Local development (hot reload)
 
 ```bash
-cp .env.test.example .env.test
-docker compose --profile test up -d postgres-test
-pnpm test:migrate
-pnpm test
+pnpm install && cp .env.example .env
+docker compose up -d postgres          # or point DATABASE_URL at your own Postgres
+pnpm prisma:migrate:deploy && pnpm seed
+pnpm dev                               # API on :5200
+
+cd web && pnpm install && pnpm dev     # React on :5173 (proxies /api to :5200)
 ```
 
-Tests use their own database on port 5434 and refuse to run against anything that does not look like a test database.
+### Demo accounts (password `Passw0rd!`)
 
-## Project layout
+| Account             | Role       | What to try                                                                       |
+| ------------------- | ---------- | --------------------------------------------------------------------------------- |
+| `employee@bopl.dev` | Employee   | Balances, request leave, cancel, history                                          |
+| `arjun@bopl.dev`    | Employee   | Has a pending request that overlaps Priya's approved leave                        |
+| `manager@bopl.dev`  | Manager    | Approval queue for Eddie, Priya, Arjun (with overlap warnings); team calendar     |
+| `director@bopl.dev` | Manager    | Approves Mona's and Paul's leave (managers have managers too)                     |
+| `admin@bopl.dev`    | HR / Admin | Leave settings: add a leave type, open a year; calendar for any department or all |
+
+Reporting line in the seed: Diana → Mona (ENG) → Eddie, Priya, Arjun; Diana → Paul (PRD) → Nina.
+
+---
+
+## What it does
+
+| Area             | Behaviour                                                                                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leave types      | `ANNUAL` (balance, approval, 20 days, carry over ≤ 5), `SICK` (balance, **auto-approved**, 10 days), `UNPAID` (no balance, approval). New types are rows, not code.                       |
+| Balances         | Per employee, type and year: `allocated`, `carriedOver`, `used`. `remaining = allocated + carriedOver − used`. Pending days shown separately.                                             |
+| Submit           | Working days only (weekends and `public_holidays` excluded); one calendar year per request; no overlap with your own pending/approved leave; enough balance after what's already pending. |
+| Approve / reject | Manager decides **direct reports only**. Reject needs a reason. Admin can't approve; nobody can approve their own request.                                                                |
+| After approval   | Dates, days, type and employee are **locked by a DB trigger**. To change approved leave: cancel (balance returned) and resubmit. Started leave can't be cancelled.                        |
+| Team overlap     | Each item in the manager's queue lists teammates (same department) off on any of the same days — a real query.                                                                            |
+| Calendar         | Month view of who is off in your department; HR can pick any department or the whole company. Filtered and paginated in SQL.                                                              |
+| Audit trail      | Every submit / approve / auto-approve / reject / cancel writes a row with actor, from → to status, reason and time.                                                                       |
+| Year opening     | `POST /leave/years` gives everyone their allowance plus capped carry-over from last year. Idempotent.                                                                                     |
+
+### API (all under `/api/v1/leave`, all need a Bearer token)
+
+| Method | Path                                    | Who                                        |
+| ------ | --------------------------------------- | ------------------------------------------ |
+| GET    | `/types`                                | anyone signed in                           |
+| POST   | `/types`                                | `leave-types:write` (HR)                   |
+| GET    | `/balances?year=`                       | self                                       |
+| POST   | `/years`                                | `leave-balances:write`                     |
+| POST   | `/requests`                             | self                                       |
+| GET    | `/requests?status=&year=`               | self                                       |
+| POST   | `/requests/:id/cancel`                  | owner                                      |
+| GET    | `/requests/:id/history`                 | owner, their manager, HR                   |
+| GET    | `/approvals`                            | `leave:approve`                            |
+| POST   | `/approvals/:id/approve`                | `leave:approve` + manager of the employee  |
+| POST   | `/approvals/:id/reject`                 | same, body `{ reason }`                    |
+| GET    | `/calendar?month=YYYY-MM&departmentId=` | own dept; other/`all` needs `calendar:all` |
+
+Errors use the starter's envelope: `{ success: false, statusCode, code, message, errors? }`, with
+codes such as `INSUFFICIENT_LEAVE_BALANCE`, `LEAVE_REQUEST_NOT_PENDING`, `LEAVE_OVERLAPS_EXISTING`.
+
+---
+
+## Design decisions (the questions in the brief)
+
+**Where is the balance stored, and what if someone edits the database directly?**
+As a stored running total in `leave_balances` (`used` is incremented on approve and decremented
+on cancel), not recomputed from requests on every read. A `CHECK` constraint
+(`used >= 0 AND used <= allocated + carried_over`) means even a manual SQL edit cannot make a
+balance negative or overdrawn. Every change to `used` happens next to an audit row, so a direct
+edit is visible as a mismatch between balance and history.
+
+**How is a double approval prevented?**
+Approve is one transaction with two conditional updates:
+
+```sql
+UPDATE leave_requests SET status = 'approved' ... WHERE id = $1 AND status = 'pending';
+UPDATE leave_balances  SET used = used + $days
+ WHERE (employee, type, year) AND allocated + carried_over - used >= $days;
+```
+
+Postgres row locks make a second concurrent transaction wait, then re-check its `WHERE` against
+the committed row: the status is no longer `pending` (0 rows → 409), or the balance no longer
+covers it (0 rows → 409 and the whole transaction rolls back). There is no "read, check in
+JavaScript, then write" step to race. Tests fire 5 approvals at once and two over-budget
+requests at once to prove it.
+
+**Can approved leave be edited?**
+No. A `BEFORE UPDATE` trigger rejects changes to dates, days, type or employee once a row is
+`approved`. Change = cancel + new request, so balance and history stay consistent.
+
+**Where do leave rules live?**
+In the `leave_types` table (`deductsBalance`, `requiresApproval`, `defaultAllowance`,
+`carryOverMax`). The service branches on those flags; there is no `if (code === 'SICK')`.
+
+**Who is "my team"?**
+For approvals: direct reports (`users.manager_id`). For the calendar and overlap warnings: your
+department. A manager asking for a request outside their reports gets **404, not 403**, so the
+API never confirms that an id exists elsewhere.
+
+**Does the calendar scale?**
+The month, department and status filters run in SQL on an index over
+`(status, start_date, end_date)`, results are paginated, and the browser never filters a full
+list.
+
+### Assumptions and limits
+
+- Whole days only (no half days); dates are calendar dates in UTC.
+- Weekends are Saturday and Sunday for everyone; holidays are company-wide.
+- A request stays inside one calendar year (split year-end leave into two).
+- The balance check at submit is a soft check; the hard guarantee is at approve.
+- Not built (stretch goals in the brief): two-step approval, an HR audit screen, a 5,000-user
+  load test.
+
+---
+
+## Code map
 
 ```
-src/
-  app.ts, server.ts      Express app and process start
-  config/                Settings (env.ts), database, logger, Swagger
-  common/                Shared middlewares, utils, constants, validation
-  modules/<feature>/     One folder per feature: routes, controller, service, validation
-  jobs/                  Background jobs (runs in the API process by default)
-  routes/                Mounts each feature under /api/v1 and /api/v2
-  database/seeders/      Demo data
-prisma/                  schema.prisma and migrations
-integrations/            Optional add-ons: s3, redis, bullmq
-tests/                   unit and integration tests
-docs/                    Longer guides
+src/modules/leave/
+  leave-days.ts         pure working-day / overlap / month maths (unit tested)
+  leave.validation.ts   Zod schemas: input rules + OpenAPI response shapes
+  leave.service.ts      all business rules and Prisma access (approve = the race-safe part)
+  leave.controller.ts   HTTP in → one service call → sendResponse
+  leave.routes.ts       authenticate → requirePermission → validate → controller, + Swagger
+  leave.seeder.ts       leave types, holidays, opened years, demo requests
+prisma/migrations/20261208090000_init/migration.sql   tables, indexes, CHECKs, lock trigger
+web/src/
+  api.ts                fetch wrapper: token, refresh on expiry, error envelope → ApiError
+  App.tsx               login state and role-based tabs
+  pages/                MyLeave, Approvals, TeamCalendar, Admin
 ```
 
-The `department`, `project` and `report` modules are examples. Replace them with your own features.
+## Tests
 
-## Add your own feature
+```bash
+pnpm test:migrate   # once, against DATABASE_URL in .env.test
+pnpm test           # node:test + supertest, real Postgres
+```
 
-1. Add a model to `prisma/schema.prisma`, then run `pnpm prisma:migrate`.
-2. Copy a module in `src/modules/` (for example `department`) and rename it.
-3. Mount its router in `src/routes/v1/index.ts`.
-4. Add tests in `tests/integration/`.
+`tests/integration/leave.test.ts` covers: no anonymous access, validation errors, working-day
+counting with holidays, overlap / cross-year / balance checks, per-type rules, approve + audit,
+**manager scoping (404 for someone else's report, 403 for admin)**, reject reason, team
+overlaps, **concurrent approvals**, the approved-row lock, the balance CHECK, the calendar's
+department scoping and month filter, and year opening with carry-over.
 
-With Claude Code you can say "add a Task entity with CRUD" and the `add-crud-module` skill does these steps. See [docs/claude-code.md](docs/claude-code.md).
-
-## Settings (.env)
-
-All settings are checked when the app starts. If one is wrong, the app stops and tells you which. `.env.example` explains every variable.
-
-| Variable               | Needed? | Notes                                                        |
-| ---------------------- | ------- | ------------------------------------------------------------ |
-| `DATABASE_URL`         | Yes     | Matches the Docker database by default                       |
-| `JWT_ACCESS_SECRET`    | Yes     | At least 32 random characters. Never keep the example value  |
-| `CORS_ORIGIN`          | Yes     | Allowed website addresses, comma separated                   |
-| `SMTP_*`, `EMAIL_FROM` | Yes     | Dummy values are fine until you send real email              |
-| `QUEUE_DRIVER`         | No      | `inprocess` (default) or `bullmq`                            |
-| `RATE_LIMIT_STORE`     | No      | `memory` (default) or `redis`                                |
-| `STORAGE_DRIVER`       | No      | `local` (default) or `s3`                                    |
-| `SENTRY_DSN`           | No      | Error tracking, only used when `NODE_ENV=production`         |
-| `ENABLE_DOCS`          | No      | Swagger page. On by default, except in production            |
-| `TRUST_PROXY_HOPS`     | No      | Set to `1` if the app sits behind one load balancer or proxy |
-
-## Optional add-ons
-
-The app runs without Redis or AWS. Add them only when you need them. Each folder has step-by-step instructions:
-
-- [integrations/s3](integrations/s3/README.md): store uploads in S3 (or MinIO / R2)
-- [integrations/redis](integrations/redis/README.md): share rate limits across servers
-- [integrations/bullmq](integrations/bullmq/README.md): durable background jobs (needs Redis)
-
-## Before you go to production
-
-- [ ] Set `NODE_ENV=production`. This turns off Swagger and hides internal error messages.
-- [ ] Set a strong, random `JWT_ACCESS_SECRET`. The app refuses to start in production with the example value.
-- [ ] Set real `SMTP_*` values and a strong database password. Do not use `postgres/postgres`.
-- [ ] Do not run `pnpm seed`. It creates well-known demo accounts.
-- [ ] Set `CORS_ORIGIN` to your real website addresses only.
-- [ ] Set `TRUST_PROXY_HOPS` to match your proxy setup, so rate limits use the real client address.
-- [ ] Decide about open sign-up. `POST /api/v1/auth/register` is public and gives the `employee` role. Remove or protect it if your app is invite-only.
-- [ ] File downloads: any logged-in user can download any uploaded file if they know its key. Add an owner check if files are private.
-- [ ] Use S3 (or another shared store) for uploads. Local disk is lost when a container is replaced.
-- [ ] Run more than one server? Use the Redis rate-limit store and BullMQ.
-- [ ] Set `SENTRY_DSN` if you want error tracking.
-
-## Troubleshooting
-
-| Problem                                      | Fix                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `Invalid environment configuration` on start | Read the list it prints. Compare your `.env` with `.env.example`                     |
-| `Cannot find module .../generated/prisma`    | Run `pnpm prisma:generate`                                                           |
-| Cannot connect to the database               | Run `docker compose up -d postgres`. Check the port in `DATABASE_URL` (default 5435) |
-| `DEFAULT_ROLE_NOT_CONFIGURED` on register    | The roles are missing. Run `pnpm seed`                                               |
-| Port 5200 already in use                     | Change `PORT` in `.env`                                                              |
-| Tests refuse to run                          | `DATABASE_URL` in `.env.test` must point to a test database (name ends with `_test`) |
-
-## More
-
-- [docs/architecture.md](docs/architecture.md): how requests, login, roles and data work
-- [docs/claude-code.md](docs/claude-code.md): the Claude Code skills, commands and agents
-- [docs/removing-features.md](docs/removing-features.md): what you can safely delete
+The original starter documentation is in [`docs/STARTER.md`](docs/STARTER.md).

@@ -1,5 +1,6 @@
 # Local development:   docker compose up -d postgres            (then pnpm dev)
-# Full stack:          docker compose up --build                (postgres + migrate + api)
+# Full stack:          docker compose up --build                (postgres + migrate + seed + api + web)
+#                      then open http://localhost:8080 and sign in as employee@bopl.dev / Passw0rd!
 # Test dependencies:   docker compose --profile test up -d postgres-test   (:5434)
 # Secrets come from .env (copy .env.example) — nothing sensitive is written in this file.
 #
@@ -14,7 +15,7 @@ x-app: &app
   env_file: .env
   environment:
     NODE_ENV: production
-    DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-backend_boilerplate}?schema=public
+    DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-leave_management}?schema=public
   volumes:
     - app_logs:/app/logs
 
@@ -25,7 +26,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-backend_boilerplate}
+      POSTGRES_DB: ${POSTGRES_DB:-leave_management}
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-5435}:5432'
     volumes:
@@ -49,13 +50,46 @@ services:
       postgres:
         condition: service_healthy
 
-  api:
+  # Loads the demo org, leave types, holidays, balances and a few requests.
+  # Idempotent: safe on every `up`. Uses the build stage (it has tsx and the sources).
+  seed:
     <<: *app
-    ports:
-      - '${APP_PORT:-5200}:5200'
+    build:
+      context: .
+      target: migrate
+    command: ['node_modules/.bin/tsx', 'src/database/seeders/index.ts']
+    restart: 'no'
+    environment:
+      NODE_ENV: development
+      LOG_TO_FILE: 'false'
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-leave_management}?schema=public
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  api:
+    <<: *app
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-leave_management}?schema=public
+      # nginx (the web service) sits in front: trust one hop so rate limits see the real client IP.
+      TRUST_PROXY_HOPS: 1
+      CORS_ORIGIN: http://localhost:${WEB_PORT:-8080}
+    ports:
+      - '${APP_PORT:-5200}:5200'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+  # React app, built and served by nginx, which forwards /api to the api service.
+  web:
+    build:
+      context: ./web
+    restart: unless-stopped
+    ports:
+      - '${WEB_PORT:-8080}:80'
+    depends_on:
+      - api
 
   # ---- test profile: throwaway databases for `pnpm test` (no volumes) ----
   postgres-test:
