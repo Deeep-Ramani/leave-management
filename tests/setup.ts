@@ -17,8 +17,15 @@ afterEach(async () => {
   assertTestDatabaseSafety();
   // Deleted in FK-dependency order (refresh tokens cascade with users). Roles are
   // reference data seeded once above and deliberately left alone.
+  // Leave data first: audit events point at users without cascade (an audit row
+  // must never vanish because a user was removed in production).
+  await prisma.leaveRequestEvent.deleteMany();
+  await prisma.leaveRequest.deleteMany();
+  await prisma.leaveBalance.deleteMany();
   await prisma.user.deleteMany();
   await prisma.department.deleteMany();
+  await prisma.leaveType.deleteMany();
+  await prisma.publicHoliday.deleteMany();
 });
 
 after(async () => {
