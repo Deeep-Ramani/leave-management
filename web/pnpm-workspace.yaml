@@ -1,0 +1,7 @@
+# The web app is installed on its own (not part of the API's workspace).
+# Pinned: the newest releases of these two browser-data packages were under a day
+# old when this was set up, and the registry's supply-chain policy (minimum release
+# age) rejects those. These are the previous, vetted releases.
+overrides:
+  caniuse-lite: 1.0.30001830
+  electron-to-chromium: 1.5.501

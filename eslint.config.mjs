@@ -11,6 +11,8 @@ export default tseslint.config(
       'logs/**',
       'src/generated/**',
       'integrations/**',
+      // The React app (web/) is a separate project with its own build.
+      'web/**',
       '.claude/**',
     ],
   },
