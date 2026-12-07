@@ -5,7 +5,6 @@ import { QUEUE_NAMES, type QueueName } from './job-definitions.js';
 import type { JobHandler } from './job-queue.interface.js';
 
 const CONCURRENCY: Record<QueueName, number> = {
-  [QUEUE_NAMES.REPORTS]: 2,
   [QUEUE_NAMES.MAINTENANCE]: 1,
 };
 
@@ -24,6 +23,5 @@ const createWorker = <TData>(name: QueueName, handler: JobHandler<TData>): Worke
 
 /** One worker per queue. The processors are the same plain functions the in-process driver runs. */
 export const createWorkers = (): Worker[] => [
-  createWorker(QUEUE_NAMES.REPORTS, JOB_HANDLERS.reports),
   createWorker(QUEUE_NAMES.MAINTENANCE, JOB_HANDLERS.maintenance),
 ];

@@ -92,9 +92,8 @@ pnpm dev
 pnpm dev:worker
 ```
 
-Expected in terminal 2: `Worker started {"queues":["reports","maintenance"]}`. The worker also registers the two
-nightly schedules (daily department report, refresh-token purge). Only the worker registers them, so they fire
-once however many workers run.
+Expected in terminal 2: `Worker started {"queues":["maintenance"]}`. The worker also registers the nightly
+refresh-token purge schedule. Only the worker registers it, so it fires once however many workers run.
 
 ## Step 8: Verify
 
@@ -107,24 +106,10 @@ once however many workers run.
 
    Expected: `bullmq-jobs.test.ts` passes 2 of 2.
 
-3. By hand, with the API and worker running:
-
-   ```bash
-   TOKEN=$(curl -s -X POST localhost:5200/api/v1/auth/login -H 'Content-Type: application/json' \
-     -d '{"email":"manager@bopl.dev","password":"Passw0rd!"}' | node -p "JSON.parse(require('fs').readFileSync(0)).data.accessToken")
-
-   curl -s -X POST localhost:5200/api/v1/reports/departments -H "Authorization: Bearer $TOKEN"
-   # -> 202 {"data":{"jobId":"1"}}
-   curl -s localhost:5200/api/v1/reports/1 -H "Authorization: Bearer $TOKEN"
-   # -> state "completed" and a "result" array (run `pnpm seed` first so there are departments)
-   ```
-
-   Seed users come from `pnpm seed` (password defaults to `Passw0rd!`). Only `admin` and `manager` can call the
-   reports endpoints.
-
-4. Durability check: stop the worker (Ctrl+C), queue another report, then start the worker again. Expected: the
-   job is still there and completes. With the in-process driver it would have been lost.
-5. In Redis: `redis-cli -p 6382 --scan --pattern 'bull:reports:*' | head` shows the queue keys.
+3. Durability check: stop the worker (Ctrl+C) and let the nightly purge (or a job added from a script with
+   `getQueue('maintenance').add('purge-expired-refresh-tokens', undefined)`) wait in Redis, then start the worker
+   again. Expected: the job is still there and completes. With the in-process driver it would have been lost.
+4. In Redis: `redis-cli -p 6382 --scan --pattern 'bull:maintenance:*' | head` shows the queue keys.
 
 ## What you should see when it is wrong
 
