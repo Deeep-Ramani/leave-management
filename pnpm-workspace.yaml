@@ -13,3 +13,10 @@ onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
   - prisma
+
+# Security patches for transitive dependencies (pnpm audit --prod --audit-level high):
+#  body-parser < 2.4.0  GHSA-27r3-jxmh-p828 (via express, swagger-ui-express, express-rate-limit)
+#  cross-spawn  < 7.1.0 GHSA-ghv9-86vm-4v8m (via argon2 > cross-env)
+overrides:
+  body-parser: ^2.4.0
+  cross-spawn: ^7.1.0
