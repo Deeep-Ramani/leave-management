@@ -17,6 +17,14 @@ export const PERMISSIONS = {
   DEPARTMENTS_READ: 'departments:read',
   DEPARTMENTS_WRITE: 'departments:write',
   DEPARTMENTS_DELETE: 'departments:delete',
+
+  /** Decide (approve/reject) leave for direct reports. Admin deliberately does not have it. */
+  LEAVE_APPROVE: 'leave:approve',
+  LEAVE_TYPES_WRITE: 'leave-types:write',
+  /** Open a new leave year (seed balances + carry-over). */
+  LEAVE_BALANCES_WRITE: 'leave-balances:write',
+  /** See the calendar of any department, or the whole company. */
+  CALENDAR_ALL: 'calendar:all',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

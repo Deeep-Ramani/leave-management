@@ -4,8 +4,16 @@ import { type Permission, PERMISSIONS } from '../../common/constants/permissions
 
 const ROLE_DEFINITIONS: Record<RoleName, { description: string; permissions: Permission[] }> = {
   admin: {
-    description: 'Full access to every resource',
-    permissions: [PERMISSIONS.USERS_ALL, PERMISSIONS.ROLES_ALL, PERMISSIONS.DEPARTMENTS_ALL],
+    description:
+      'HR/Admin: configures leave types, opens leave years, sees every team. Does not approve leave.',
+    permissions: [
+      PERMISSIONS.USERS_ALL,
+      PERMISSIONS.ROLES_ALL,
+      PERMISSIONS.DEPARTMENTS_ALL,
+      PERMISSIONS.LEAVE_TYPES_WRITE,
+      PERMISSIONS.LEAVE_BALANCES_WRITE,
+      PERMISSIONS.CALENDAR_ALL,
+    ],
   },
   manager: {
     description: 'Manages their team and approves leave for their direct reports',
@@ -13,6 +21,7 @@ const ROLE_DEFINITIONS: Record<RoleName, { description: string; permissions: Per
       PERMISSIONS.DEPARTMENTS_READ,
       PERMISSIONS.DEPARTMENTS_WRITE,
       PERMISSIONS.USERS_READ,
+      PERMISSIONS.LEAVE_APPROVE,
     ],
   },
   employee: {

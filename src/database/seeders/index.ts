@@ -2,6 +2,7 @@ import { connectDatabase, disconnectDatabase } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { seedDepartments } from '../../modules/department/department.seeder.js';
+import { seedHolidays, seedLeaveDemo, seedLeaveTypes } from '../../modules/leave/leave.seeder.js';
 import { seedRoles } from '../../modules/role/role.seeder.js';
 import { seedUsers } from '../../modules/user/user.seeder.js';
 
@@ -25,6 +26,11 @@ const run = async (): Promise<void> => {
 
   logger.info('Seeding users...');
   const userIds = await seedUsers(roleIds, departmentIds);
+
+  logger.info('Seeding leave types, holidays, balances and demo requests...');
+  const leaveTypeIds = await seedLeaveTypes();
+  await seedHolidays();
+  await seedLeaveDemo(userIds, leaveTypeIds);
 
   logger.info('Seed complete.');
 };

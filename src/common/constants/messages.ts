@@ -55,9 +55,36 @@ const errorMessages = {
   [ErrorCode.FILE_NOT_FOUND]: 'File not found',
 
   [ErrorCode.JOB_NOT_FOUND]: 'Job not found',
+
+  [ErrorCode.LEAVE_TYPE_NOT_FOUND]: 'Leave type does not exist or is inactive',
+  [ErrorCode.LEAVE_TYPE_ALREADY_EXISTS]: 'A leave type with this code already exists',
+  [ErrorCode.LEAVE_REQUEST_NOT_FOUND]: 'Leave request not found',
+  [ErrorCode.LEAVE_SPANS_YEARS]: 'A leave request must start and end in the same calendar year',
+  [ErrorCode.NO_WORKING_DAYS]: 'The selected dates contain no working days',
+  [ErrorCode.LEAVE_BALANCE_NOT_FOUND]: 'No leave balance has been opened for that year',
+  [ErrorCode.INSUFFICIENT_LEAVE_BALANCE]: 'Not enough leave balance for this request',
+  [ErrorCode.LEAVE_OVERLAPS_EXISTING]: 'The dates overlap a leave request you already have',
+  [ErrorCode.NO_APPROVER]: 'You have no manager to approve this leave type',
+  [ErrorCode.LEAVE_REQUEST_NOT_PENDING]:
+    'Only pending requests can be decided; this one was already decided',
+  [ErrorCode.SELF_APPROVAL_FORBIDDEN]: 'You cannot decide your own leave request',
+  [ErrorCode.LEAVE_ALREADY_STARTED]: 'Leave that has already started cannot be cancelled',
 } as const satisfies Record<ErrorCode, string>;
 
 const successMessages = {
+  LEAVE_REQUEST_SUBMITTED: 'Leave request submitted',
+  LEAVE_REQUESTS_FETCHED: 'Leave requests fetched',
+  LEAVE_REQUEST_FETCHED: 'Leave request fetched',
+  LEAVE_REQUEST_APPROVED: 'Leave request approved',
+  LEAVE_REQUEST_REJECTED: 'Leave request rejected',
+  LEAVE_REQUEST_CANCELLED: 'Leave request cancelled',
+  LEAVE_HISTORY_FETCHED: 'Leave request history fetched',
+  LEAVE_BALANCES_FETCHED: 'Leave balances fetched',
+  LEAVE_YEAR_OPENED: 'Leave year opened',
+  LEAVE_TYPES_FETCHED: 'Leave types fetched',
+  LEAVE_TYPE_CREATED: 'Leave type created',
+  CALENDAR_FETCHED: 'Team calendar fetched',
+
   SUCCESS: 'Request completed successfully',
   HEALTHY: 'Service is healthy',
 

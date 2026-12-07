@@ -9,23 +9,60 @@ interface SeedUserDefinition {
   email: string;
   roleName: RoleName;
   departmentCode?: string;
+  /** Email of this person's line manager: the one who approves their leave. */
+  managerEmail?: string;
 }
 
+/**
+ * A small org with a real reporting line, so every leave scenario can be tried:
+ *   Diana (director) → Mona (ENG manager) → Eddie, Priya, Arjun
+ *                    → Paul (PRD manager) → Nina
+ *   Ada (HR/Admin) configures leave, sees everyone, approves nothing.
+ */
 const USERS: SeedUserDefinition[] = [
-  { name: 'Ada Admin', email: 'admin@bopl.dev', roleName: 'admin' },
+  { name: 'Ada Admin', email: 'admin@bopl.dev', roleName: 'admin', departmentCode: 'HR' },
+  { name: 'Diana Director', email: 'director@bopl.dev', roleName: 'manager' },
   {
     name: 'Mona Manager',
     email: 'manager@bopl.dev',
-
     roleName: 'manager',
     departmentCode: 'ENG',
+    managerEmail: 'director@bopl.dev',
+  },
+  {
+    name: 'Paul Product',
+    email: 'paul@bopl.dev',
+    roleName: 'manager',
+    departmentCode: 'PRD',
+    managerEmail: 'director@bopl.dev',
   },
   {
     name: 'Eddie Employee',
     email: 'employee@bopl.dev',
-
     roleName: 'employee',
     departmentCode: 'ENG',
+    managerEmail: 'manager@bopl.dev',
+  },
+  {
+    name: 'Priya Shah',
+    email: 'priya@bopl.dev',
+    roleName: 'employee',
+    departmentCode: 'ENG',
+    managerEmail: 'manager@bopl.dev',
+  },
+  {
+    name: 'Arjun Mehta',
+    email: 'arjun@bopl.dev',
+    roleName: 'employee',
+    departmentCode: 'ENG',
+    managerEmail: 'manager@bopl.dev',
+  },
+  {
+    name: 'Nina Patel',
+    email: 'nina@bopl.dev',
+    roleName: 'employee',
+    departmentCode: 'PRD',
+    managerEmail: 'paul@bopl.dev',
   },
 ];
 
@@ -57,6 +94,12 @@ export const seedUsers = async (
       },
     });
     ids[def.email] = user.id;
+  }
+
+  // Second pass: a manager must exist before anyone can point at them.
+  for (const def of USERS) {
+    const managerId = def.managerEmail ? requireId(ids, def.managerEmail) : null;
+    await prisma.user.update({ where: { id: requireId(ids, def.email) }, data: { managerId } });
   }
 
   return ids;
