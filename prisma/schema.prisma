@@ -1,0 +1,245 @@
+// Prisma 7: the client is generated into src/ as plain TypeScript (ESM).
+// The connection URL lives in prisma.config.ts; the app connects through the pg driver adapter (src/config/database.ts).
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Seeded by `pnpm seed` (src/modules/role/role.seeder.ts).
+enum RoleName {
+  admin
+  manager
+  employee
+
+  @@map("role_name")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        RoleName @unique
+  description String   @default("")
+  /// Free-form permission strings, e.g. "departments:write" — checked by the RBAC layer alongside the role name.
+  permissions String[] @default([])
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("roles")
+}
+
+model Department {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  code        String   @unique @db.VarChar(10)
+  description String   @default("")
+  /// Stored as Decimal for exact decimal arithmetic; converted to a plain number before leaving the service layer.
+  budget      Decimal  @default(0) @db.Decimal(14, 2)
+  managerId   String?  @map("manager_id") @db.Uuid
+  isActive    Boolean  @default(true) @map("is_active")
+  /// Free-form JSON bag for anything that doesn't warrant its own column yet.
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  manager User?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  members User[] @relation("UserDepartment")
+
+  @@index([managerId])
+  @@map("departments")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  /// citext = case-insensitive, so "A@x.com" and "a@x.com" can never be two accounts.
+  email        String    @unique @db.Citext
+  /// Never returned in any API response — selected only inside auth.service for login/verification.
+  password     String
+  phone        String?
+  dateOfBirth  DateTime? @map("date_of_birth")
+  roleId       String    @map("role_id") @db.Uuid
+  departmentId String?   @map("department_id") @db.Uuid
+  isActive     Boolean   @default(true) @map("is_active")
+  /// Free-form JSON bag for anything that doesn't warrant its own column yet.
+  metadata     Json      @default("{}")
+  /// Bumped on login when SINGLE_DEVICE_LOGIN is enabled. Access/refresh tokens embed the
+  /// version they were issued with, so bumping it silently invalidates earlier tokens.
+  tokenVersion Int       @default(0) @map("token_version")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  /// Direct line manager. Approves this user's leave. Null for the top of the org (their leave needs no approver).
+  managerId String? @map("manager_id") @db.Uuid
+
+  role       Role        @relation(fields: [roleId], references: [id])
+  department Department? @relation("UserDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  manager    User?       @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports    User[]      @relation("UserManager")
+
+  managedDepartments Department[]        @relation("DepartmentManager")
+  refreshTokens      RefreshToken[]
+  leaveBalances      LeaveBalance[]
+  leaveRequests      LeaveRequest[]      @relation("LeaveRequestEmployee")
+  leaveDecisions     LeaveRequest[]      @relation("LeaveRequestDecider")
+  leaveEvents        LeaveRequestEvent[]
+
+  @@index([roleId])
+  @@index([departmentId])
+  @@index([managerId])
+  @@map("users")
+}
+
+/// One row per issued refresh token (stored as a SHA-256 hash, never the raw token).
+/// Every refresh rotates the token; all tokens from one login share a `familyId`, so
+/// re-using an already-rotated token revokes the whole family (stolen-token detection).
+model RefreshToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ─── Leave and absence ────────────────────────────────────────────────────────
+
+enum LeaveStatus {
+  pending
+  approved
+  rejected
+  cancelled
+
+  @@map("leave_status")
+}
+
+enum LeaveEventAction {
+  submitted
+  approved
+  auto_approved
+  rejected
+  cancelled
+
+  @@map("leave_event_action")
+}
+
+/// The rules of each leave type live here as data, so a new type needs no code change.
+model LeaveType {
+  id               String   @id @default(uuid()) @db.Uuid
+  /// Stable machine name, e.g. ANNUAL, SICK, UNPAID.
+  code             String   @unique @db.VarChar(32)
+  name             String
+  /// false = no balance is checked or deducted (e.g. Unpaid).
+  deductsBalance   Boolean  @default(true) @map("deducts_balance")
+  /// false = approved automatically on submit, still recorded in the audit trail.
+  requiresApproval Boolean  @default(true) @map("requires_approval")
+  /// Days granted per employee when a new year is opened.
+  defaultAllowance Int      @default(0) @map("default_allowance")
+  /// Most unused days that roll into next year's balance.
+  carryOverMax     Int      @default(0) @map("carry_over_max")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  balances LeaveBalance[]
+  requests LeaveRequest[]
+
+  @@map("leave_types")
+}
+
+/// Running total per employee, leave type and year. Remaining = allocated + carriedOver - used.
+/// A CHECK constraint (see migration) keeps used between 0 and allocated + carriedOver,
+/// so the balance can never go negative, even through a direct database edit.
+model LeaveBalance {
+  id          String   @id @default(uuid()) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  leaveTypeId String   @map("leave_type_id") @db.Uuid
+  year        Int
+  allocated   Int
+  carriedOver Int      @default(0) @map("carried_over")
+  used        Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  employee  User      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@index([leaveTypeId])
+  @@map("leave_balances")
+}
+
+/// Dates are calendar days (no time). `days` is the number of working days charged,
+/// computed on submit: Monday-Friday, minus public holidays.
+model LeaveRequest {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  leaveTypeId    String      @map("leave_type_id") @db.Uuid
+  startDate      DateTime    @map("start_date") @db.Date
+  endDate        DateTime    @map("end_date") @db.Date
+  days           Int
+  note           String      @default("")
+  status         LeaveStatus @default(pending)
+  decidedById    String?     @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?   @map("decided_at")
+  decisionReason String?     @map("decision_reason")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  employee  User                @relation("LeaveRequestEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType LeaveType           @relation(fields: [leaveTypeId], references: [id])
+  decidedBy User?               @relation("LeaveRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  events    LeaveRequestEvent[]
+
+  /// "My requests" and the own-overlap check on submit.
+  @@index([employeeId, startDate])
+  /// Team calendar and team overlap: requests in a status whose dates touch a range.
+  @@index([status, startDate, endDate])
+  @@index([leaveTypeId])
+  @@index([decidedById])
+  @@map("leave_requests")
+}
+
+/// Append-only audit trail: one row per decision, with who did it and when.
+model LeaveRequestEvent {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  requestId  String           @map("request_id") @db.Uuid
+  actorId    String           @map("actor_id") @db.Uuid
+  action     LeaveEventAction
+  fromStatus LeaveStatus?     @map("from_status")
+  toStatus   LeaveStatus      @map("to_status")
+  reason     String?
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  request LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User         @relation(fields: [actorId], references: [id])
+
+  @@index([requestId, createdAt])
+  @@index([actorId])
+  @@map("leave_request_events")
+}
+
+/// Days that never count towards a leave request (company-wide).
+model PublicHoliday {
+  id   String   @id @default(uuid()) @db.Uuid
+  date DateTime @unique @db.Date
+  name String
+
+  @@map("public_holidays")
+}

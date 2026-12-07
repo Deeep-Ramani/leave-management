@@ -1,0 +1,16 @@
+# Merge into docker-compose.yml (the Redis integration's snippet must already be merged).
+#
+# Under `services:`
+worker:
+  <<: *app
+  command: ['node', '--import', './dist/instrument.js', 'dist/worker.js']
+  healthcheck:
+    disable: true
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+#
+# Also add to the x-app anchor's `environment:` (so api and worker both use BullMQ)
+#   QUEUE_DRIVER: bullmq

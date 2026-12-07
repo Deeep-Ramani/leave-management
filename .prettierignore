@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+prisma/migrations
+.claude/skills
+src/generated
+logs
+PROJECT_REPORT.html

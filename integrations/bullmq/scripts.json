@@ -1,0 +1,4 @@
+{
+  "dev:worker": "tsx watch --import ./src/instrument.ts src/worker.ts",
+  "start:worker": "node --import ./dist/instrument.js dist/worker.js"
+}

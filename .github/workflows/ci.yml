@@ -1,0 +1,256 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: backend_boilerplate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/backend_boilerplate_test?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-that-is-at-least-32-characters
+      CORS_ORIGIN: http://localhost:5173
+      SMTP_HOST: smtp.example.com
+      SMTP_PORT: 587
+      SMTP_USER: user@example.com
+      SMTP_PASSWORD: ci-password
+      EMAIL_FROM: no-reply@example.com
+      LOG_TO_FILE: 'false'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm prisma:generate
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck (src + tests)
+        run: pnpm typecheck
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Apply migrations
+        run: pnpm prisma:migrate:deploy
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test (with coverage, fails below 70% lines)
+        run: pnpm test:coverage
+
+  # Keeps the optional S3 integration from rotting: copy it into a clean checkout, add the SDK, check it.
+  s3-integration:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/backend_boilerplate_test?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-that-is-at-least-32-characters
+      CORS_ORIGIN: http://localhost:5173
+      SMTP_HOST: smtp.example.com
+      SMTP_PORT: 587
+      SMTP_USER: user@example.com
+      SMTP_PASSWORD: ci-password
+      EMAIL_FROM: no-reply@example.com
+      STORAGE_DRIVER: s3
+      CLOUD_STORAGE_BUCKET: ci-bucket
+      CLOUD_STORAGE_REGION: us-east-1
+      CLOUD_STORAGE_ACCESS_KEY: ci-access-key
+      CLOUD_STORAGE_SECRET_KEY: ci-secret-key
+      LOG_TO_FILE: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
+      - name: Install the S3 integration
+        run: |
+          cp integrations/s3/src/s3-storage.service.ts src/modules/file/storage/
+          cp integrations/s3/tests/s3-storage.test.ts tests/unit/
+          pnpm add $(node -p "Object.entries(require('./integrations/s3/deps.json').dependencies).map(([k, v]) => k + '@' + v).join(' ')")
+      - name: Typecheck with the integration
+        run: pnpm typecheck
+      - name: S3 adapter test
+        run: node --import tsx --import ./tests/env.setup.ts --experimental-test-module-mocks --test tests/unit/s3-storage.test.ts
+      - name: Driver loads (STORAGE_DRIVER=s3)
+        run: node --import tsx -e "import('./src/modules/file/storage/index.ts').then(m => console.log(m.storageService.constructor.name))"
+
+  # Keeps the optional Redis integration from rotting: copy it into a clean checkout, add the packages, check it.
+  redis-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: backend_boilerplate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/backend_boilerplate_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-access-secret-that-is-at-least-32-characters
+      CORS_ORIGIN: http://localhost:5173
+      SMTP_HOST: smtp.example.com
+      SMTP_PORT: 587
+      SMTP_USER: user@example.com
+      SMTP_PASSWORD: ci-password
+      EMAIL_FROM: no-reply@example.com
+      LOG_TO_FILE: 'false'
+      RATE_LIMIT_STORE: redis
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
+      - run: pnpm prisma:migrate:deploy
+      - name: Install the Redis integration
+        run: |
+          cp integrations/redis/src/config/redis.ts src/config/
+          cp integrations/redis/src/common/middlewares/redis-rate-limit-store.ts src/common/middlewares/
+          cp integrations/redis/tests/redis.test.ts tests/unit/
+          pnpm add $(node -p "Object.entries(require('./integrations/redis/deps.json').dependencies).map(([k, v]) => k + '@' + v).join(' ')")
+      - name: Typecheck with the integration
+        run: pnpm typecheck
+      - name: Redis integration test
+        run: node --import tsx --import ./tests/env.setup.ts --import ./tests/setup.ts --experimental-test-module-mocks --test-concurrency=1 --test tests/unit/redis.test.ts
+      - name: Rate-limit store loads (dev mode)
+        run: NODE_ENV=development node --import tsx -e "import('./src/common/middlewares/rate-limit.middleware.ts').then(() => process.exit(0))"
+
+  # Same for BullMQ (needs the Redis integration too): real worker, real Redis, end to end through the API.
+  bullmq-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: backend_boilerplate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/backend_boilerplate_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-access-secret-that-is-at-least-32-characters
+      CORS_ORIGIN: http://localhost:5173
+      SMTP_HOST: smtp.example.com
+      SMTP_PORT: 587
+      SMTP_USER: user@example.com
+      SMTP_PASSWORD: ci-password
+      EMAIL_FROM: no-reply@example.com
+      LOG_TO_FILE: 'false'
+      RATE_LIMIT_STORE: redis
+      QUEUE_DRIVER: bullmq
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
+      - run: pnpm prisma:migrate:deploy
+      - name: Install the Redis and BullMQ integrations
+        run: |
+          cp integrations/redis/src/config/redis.ts src/config/
+          cp integrations/redis/src/common/middlewares/redis-rate-limit-store.ts src/common/middlewares/
+          cp integrations/bullmq/src/jobs/bullmq-queue.ts integrations/bullmq/src/jobs/bullmq-workers.ts src/jobs/
+          cp integrations/bullmq/src/worker.ts src/worker.ts
+          cp integrations/bullmq/tests/bullmq-jobs.test.ts tests/integration/
+          pnpm add $(node -p "['redis', 'bullmq'].flatMap(n => Object.entries(require('./integrations/' + n + '/deps.json').dependencies)).map(([k, v]) => k + '@' + v).join(' ')")
+      - name: Typecheck with the integrations
+        run: pnpm typecheck
+      - name: BullMQ end-to-end test
+        run: node --import tsx --import ./tests/env.setup.ts --import ./tests/setup.ts --experimental-test-module-mocks --test-concurrency=1 --test tests/integration/bullmq-jobs.test.ts
+      - name: Worker starts and registers schedules
+        run: |
+          NODE_ENV=development LOG_LEVEL=info node --import tsx src/worker.ts > worker.log 2>&1 &
+          sleep 8
+          kill -TERM $!
+          grep "Worker started" worker.log
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build production image
+        run: docker build --tag backend-boilerplate:ci .

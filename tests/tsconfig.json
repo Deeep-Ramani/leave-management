@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../src/**/*.ts"],
+  // Overrides the root "exclude" (which excludes tests/ from the app build).
+  "exclude": ["../node_modules", "../dist"]
+}

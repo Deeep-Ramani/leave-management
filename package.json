@@ -1,0 +1,85 @@
+{
+  "name": "express-modular-monolith-starter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready Express + TypeScript + Zod + Prisma + PostgreSQL backend boilerplate",
+  "main": "dist/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "pnpm@12.10.1",
+  "scripts": {
+    "dev": "tsx watch --import ./src/instrument.ts src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node --import ./dist/instrument.js dist/server.js",
+    "test": "node --import tsx --import ./tests/env.setup.ts --import ./tests/setup.ts --experimental-test-module-mocks --test-concurrency=1 --test 'tests/**/*.test.ts'",
+    "test:coverage": "node --import tsx --import ./tests/env.setup.ts --import ./tests/setup.ts --experimental-test-module-mocks --test-concurrency=1 --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-exclude='src/generated/**' --test-coverage-lines=70 --test 'tests/**/*.test.ts'",
+    "test:migrate": "NODE_ENV=test prisma migrate deploy",
+    "seed": "tsx src/database/seeders/index.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:studio": "prisma studio",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "lint:deps": "depcruise --config .dependency-cruiser.cjs src",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.ts": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "9.1.0",
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
+    "@sentry/node": "11.5.0",
+    "argon2": "0.45.1",
+    "cors": "2.8.6",
+    "express": "5.2.1",
+    "express-rate-limit": "8.7.1",
+    "file-type": "22.1.1",
+    "helmet": "8.3.0",
+    "jsonwebtoken": "9.0.3",
+    "multer": "2.4.0",
+    "nodemailer": "10.0.14",
+    "pg": "8.23.1",
+    "swagger-ui-express": "5.0.1",
+    "winston": "3.19.0",
+    "winston-daily-rotate-file": "5.0.0",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.3",
+    "@commitlint/config-conventional": "21.2.3",
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.6",
+    "@types/jsonwebtoken": "9.0.10",
+    "@types/multer": "2.3.0",
+    "@types/node": "24.19.1",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "@types/swagger-ui-express": "4.1.8",
+    "dependency-cruiser": "^18.7.0",
+    "eslint": "10.12.0",
+    "eslint-config-prettier": "10.1.8",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
+    "prettier": "3.9.9",
+    "prisma": "7.10.0",
+    "supertest": "7.3.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.1"
+  },
+  "type": "module"
+}

@@ -1,0 +1,33 @@
+# Merge into docker-compose.yml.
+#
+# 1) Under `services:`
+redis:
+  image: redis:8-alpine
+  restart: unless-stopped
+  command: ['redis-server', '--appendonly', 'yes']
+  ports:
+    - '${REDIS_PORT:-6382}:6379'
+  volumes:
+    - redis_data:/data
+  healthcheck:
+    test: ['CMD', 'redis-cli', 'ping']
+    interval: 5s
+    timeout: 5s
+    retries: 10
+
+# throwaway Redis for `pnpm test` (:6380)
+redis-test:
+  profiles: [test]
+  image: redis:8-alpine
+  ports:
+    - '6380:6379'
+
+# 2) Under the top-level `volumes:`
+#   redis_data:
+#
+# 3) In the x-app anchor's `environment:` add
+#   REDIS_URL: redis://redis:6379
+#
+# 4) Under `api:` -> `depends_on:` add
+#   redis:
+#     condition: service_healthy

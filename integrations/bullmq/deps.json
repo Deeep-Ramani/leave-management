@@ -1,0 +1,6 @@
+{
+  "requires": ["redis"],
+  "dependencies": {
+    "bullmq": "6.3.11"
+  }
+}

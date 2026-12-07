@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+logs
+src/generated
+.git
+.github
+.husky
+.claude
+.env
+.env.test
+.env.local
+*.log
+tests
+uploads
+integrations

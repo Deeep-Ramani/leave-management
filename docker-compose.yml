@@ -1,0 +1,80 @@
+# Local development:   docker compose up -d postgres            (then pnpm dev)
+# Full stack:          docker compose up --build                (postgres + migrate + api)
+# Test dependencies:   docker compose --profile test up -d postgres-test   (:5434)
+# Secrets come from .env (copy .env.example) — nothing sensitive is written in this file.
+#
+# Redis and the BullMQ worker are optional integrations (integrations/redis, integrations/bullmq).
+# Each ships a docker-compose.snippet.yml to merge in here when you install it.
+
+x-app: &app
+  build:
+    context: .
+  init: true # forwards SIGTERM to node so graceful shutdown runs
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-backend_boilerplate}?schema=public
+  volumes:
+    - app_logs:/app/logs
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-backend_boilerplate}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5435}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Applies pending migrations once, then exits. api/worker wait for it.
+  migrate:
+    <<: *app
+    build:
+      context: .
+      target: migrate
+    restart: 'no'
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - '${APP_PORT:-5200}:5200'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # ---- test profile: throwaway databases for `pnpm test` (no volumes) ----
+  postgres-test:
+    profiles: [test]
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: backend_boilerplate_test
+    ports:
+      - '127.0.0.1:5434:5432'
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  app_logs:
